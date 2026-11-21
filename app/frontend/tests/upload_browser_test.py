@@ -140,6 +140,11 @@ def main():
             expect(toast.get_by_text('上传中', exact=True)).to_be_visible()
             expect(toast.locator('.upload-speed')).to_be_visible()
             screenshot("upload-progress")
+            page.get_by_role('button', name='管理', exact=True).click()
+            expect(page.get_by_text('管理面板', exact=True)).to_be_visible()
+            expect(toast.get_by_text('progress.bin', exact=True)).to_be_visible()
+            page.get_by_role('button', name='返回网盘').click()
+            expect(toast.get_by_text('progress.bin', exact=True)).to_be_visible()
             expect(toast.get_by_text('服务器处理中', exact=True)).to_be_visible(timeout=20000)
             expect(progress).to_have_attribute('aria-valuenow', '99')
             screenshot("upload-processing")
@@ -179,9 +184,15 @@ def main():
             page.evaluate("document.documentElement.classList.add('dark')")
             expect(page.locator('.el-message')).to_have_count(0)
             expect(toast).to_be_visible()
+            expect(toast.get_by_role('button', name='展开上传任务')).to_be_visible()
+            assert toast.bounding_box()['height'] < 60
+            expect(page.get_by_role('button', name='上传文件夹').locator('svg')).to_be_visible()
+            screenshot("upload-mobile-collapsed")
+            toast.get_by_role('button', name='展开上传任务').click()
+            expect(toast.get_by_role('button', name='重试 folder/failed.txt')).to_be_visible()
             bounds = toast.bounding_box()
             assert bounds['x'] >= 0 and bounds['x'] + bounds['width'] <= 390
-            assert bounds['y'] + bounds['height'] <= 844
+            assert bounds['y'] + bounds['height'] <= 844 and bounds['height'] < 330
             screenshot("upload-mobile-dark")
             toast.get_by_role('button', name='关闭', exact=True).click()
             expect(toast).not_to_be_visible()

@@ -16,7 +16,7 @@ import (
 var uploadedFiles sync.Map
 
 func MarkUploading(path string)  { uploadedFiles.Store(path, time.Now()) }
-func ClearUploading(path string)  { uploadedFiles.Delete(path) }
+func ClearUploading(path string) { uploadedFiles.Delete(path) }
 
 func isRecentlyUploaded(path string) bool {
 	v, ok := uploadedFiles.Load(path)
@@ -156,6 +156,7 @@ func handleCreate(watcher *fsnotify.Watcher, path string) {
 		FullPath:   path,
 		IsDir:      info.IsDir(),
 		Size:       info.Size(),
+		ModifiedNS: info.ModTime().UnixNano(),
 		Ext:        getExt(info.Name()),
 	}
 
@@ -199,7 +200,7 @@ func handleWrite(path string) {
 		return
 	}
 
-	DB.Exec(`UPDATE files SET size=? WHERE full_path=? AND status='active'`, info.Size(), path)
+	DB.Exec(`UPDATE files SET size=?, modified_ns=? WHERE full_path=? AND status='active'`, info.Size(), info.ModTime().UnixNano(), path)
 
 	ext := getExt(filepath.Base(path))
 	if imageExts[ext] || videoExts[ext] {

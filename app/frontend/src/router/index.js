@@ -26,6 +26,11 @@ const routes = [
     component: FileList,
   },
   {
+    path: '/videos',
+    name: 'VideoLibrary',
+    component: () => import('../views/VideoLibrary.vue'),
+  },
+  {
     path: '/trash',
     name: 'Trash',
     component: Trash,

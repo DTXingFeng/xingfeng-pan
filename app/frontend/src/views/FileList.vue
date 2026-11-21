@@ -63,7 +63,7 @@
         </template>
         <template v-if="!batchMode">
           <el-button @click="showMkdirDialog" :icon="FolderAdd"><span class="btn-text">新建</span></el-button>
-          <el-button @click="triggerFileInput" :icon="UploadFilled" type="primary"><span class="btn-text">上传</span></el-button>
+          <el-button @click="triggerFileInput" :icon="UploadFilled" type="primary" aria-label="上传文件"><span class="btn-text">上传</span></el-button>
           <input
             ref="fileInputRef"
             type="file"
@@ -72,7 +72,7 @@
             @change="handleFileSelect"
           />
           <!-- 文件夹上传 -->
-          <el-button @click="triggerFolderInput" title="上传文件夹"><span class="btn-text">📁</span></el-button>
+          <el-button @click="triggerFolderInput" :icon="FolderOpened" title="上传文件夹" aria-label="上传文件夹"><span class="btn-text">上传文件夹</span></el-button>
           <input
             ref="folderInputRef"
             type="file"
@@ -84,6 +84,7 @@
           />
           <!-- 桌面端：完整按钮 -->
           <span class="desktop-only">
+            <el-button @click="$router.push('/videos')" :icon="VideoCamera"><span class="btn-text">视频库</span></el-button>
             <el-button @click="$router.push('/trash')" :icon="Delete"><span class="btn-text">回收站</span></el-button>
             <el-button @click="$router.push('/admin')"><span class="btn-text">管理</span></el-button>
             <el-dropdown @command="handleSort" trigger="click">
@@ -122,6 +123,7 @@
             <el-button :icon="MoreFilled" />
             <template #dropdown>
               <el-dropdown-menu>
+                <el-dropdown-item @click="$router.push('/videos')"><el-icon><VideoCamera /></el-icon> 视频库</el-dropdown-item>
                 <el-dropdown-item @click="$router.push('/trash')"><el-icon><Delete /></el-icon> 回收站</el-dropdown-item>
                 <el-dropdown-item @click="$router.push('/admin')"><el-icon><Setting /></el-icon> 管理</el-dropdown-item>
                 <el-dropdown-item divided>
@@ -181,37 +183,10 @@
       :class="{ 'drag-active': isDragging }"
     >
       <!-- 拖拽提示遮罩 -->
-      <div v-if="isDragging" class="drag-overlay">
+      <div v-if="isDragging || readingDrops" class="drag-overlay">
         <el-icon :size="64" color="#409eff"><UploadFilled /></el-icon>
-        <p>松开鼠标上传文件到当前目录</p>
+        <p>{{ readingDrops ? '正在读取本地文件' : '松开鼠标上传到当前目录' }}</p>
       </div>
-
-    <!-- 上传任务：完成记录保留到用户手动清除 -->
-    <transition name="upload-slide">
-      <section v-if="uploadingFiles.length > 0" class="upload-toast" aria-label="上传任务">
-        <div class="upload-toast-header">
-          <div>
-            <span>上传任务</span>
-            <div class="upload-summary" aria-live="polite">{{ uploadSummary }}</div>
-          </div>
-          <el-button text size="small" :disabled="!finishedUploadCount" @click="clearCompletedUploads">
-            {{ activeUploadCount ? '清除已完成' : '关闭' }}
-          </el-button>
-        </div>
-        <div class="upload-toast-body">
-          <div v-for="uf in uploadingFiles" :key="uf.id" class="upload-toast-item">
-            <div class="upload-item-heading">
-              <span class="upload-name" :title="uf.name">{{ uf.name }}</span>
-              <span class="upload-status" :class="uf.status">{{ uploadStatusText(uf) }}</span>
-            </div>
-            <el-progress :percentage="uf.progress" :status="uf.status === 'skipped' ? 'warning' : uf.status" :stroke-width="5" />
-            <div v-if="uf.speed && !uf.status && uf.phase === 'uploading'" class="upload-speed">{{ uf.speed }}</div>
-            <div v-if="uf.renamedName" class="upload-detail" :title="uf.renamedName">保存为：{{ uf.renamedName }}</div>
-            <div v-if="uf.error" class="upload-error" :title="uf.error">{{ uf.error }}</div>
-          </div>
-        </div>
-      </section>
-    </transition>
 
       <!-- 搜索结果提示 -->
       <div v-if="isSearching" class="search-hint">
@@ -251,7 +226,7 @@
       </div>
 
       <!-- 空目录 -->
-      <el-empty v-if="!loading && filteredFiles.length === 0 && uploadingFiles.length === 0" :description="isSearching ? '没有找到匹配的文件' : '目录为空，拖拽文件到此处上传'" />
+      <el-empty v-if="!loading && filteredFiles.length === 0" :description="isSearching ? '没有找到匹配的文件' : '目录为空，拖拽文件或文件夹到此处上传'" />
 
       <!-- 骨架屏加载 -->
       <div v-if="loading && filteredFiles.length === 0" class="file-grid skeleton-grid">
@@ -665,6 +640,8 @@
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import http from '../utils/request.js'
+import { uploader } from '../utils/uploadStore.js'
+import { collectDroppedFiles, collectSelectedFiles } from '../utils/uploads.js'
 import {
   HomeFilled, Delete, Grid, List, Back, Folder, Picture,
   VideoCamera, Document, UploadFilled, FolderAdd, Check, Close, Download,
@@ -693,15 +670,7 @@ const selectedFiles = ref(new Set())
 
 // 拖拽上传
 const isDragging = ref(false)
-const uploadingFiles = ref([])
-const activeUploadCount = computed(() => uploadingFiles.value.filter(f => !f.status).length)
-const finishedUploadCount = computed(() => uploadingFiles.value.length - activeUploadCount.value)
-const uploadSummary = computed(() => {
-  const total = uploadingFiles.value.length
-  if (activeUploadCount.value) return `${activeUploadCount.value} 个进行中 · ${finishedUploadCount.value}/${total} 已结束`
-  const failed = uploadingFiles.value.filter(f => f.status === 'exception').length
-  return failed ? `已结束 · ${failed}/${total} 个失败` : `${total} 个任务已完成`
-})
+const readingDrops = ref(0)
 
 // 文件选择
 const fileInputRef = ref(null)
@@ -1937,102 +1906,6 @@ function triggerDownload(file) {
 
 // === 上传功能 ===
 
-let nextUploadTaskId = 0
-
-function createUploadTask(name) {
-  // 回调必须修改响应式对象，否则进度变化不会触发页面刷新。
-  const task = reactive({
-    id: ++nextUploadTaskId,
-    name,
-    progress: 0,
-    status: '',
-    phase: 'queued',
-    speed: '',
-    error: '',
-    renamedName: '',
-  })
-  uploadingFiles.value.push(task)
-  return task
-}
-
-function clearCompletedUploads() {
-  uploadingFiles.value = uploadingFiles.value.filter(task => !task.status)
-}
-
-function uploadStatusText(task) {
-  if (task.status === 'success') return '上传成功'
-  if (task.status === 'skipped') return '重复跳过'
-  if (task.status === 'exception') return '上传失败'
-  if (task.phase === 'queued') return '等待上传'
-  if (task.phase === 'merging') return '正在合并文件'
-  if (task.phase === 'processing') return '服务器处理中'
-  return '上传中'
-}
-
-function updateUploadProgress(task, loaded, total, startedAt) {
-  if (task.status) return
-  if (total > 0) {
-    // 网络传输结束后仍需等待服务器保存/去重，成功响应后才显示 100%。
-    task.progress = Math.max(task.progress, Math.min(99, Math.round((loaded / total) * 100)))
-    task.phase = loaded >= total ? 'processing' : 'uploading'
-  }
-  const elapsed = (Date.now() - startedAt) / 1000
-  if (elapsed > 0.5) task.speed = formatSpeed(loaded / elapsed)
-}
-
-async function uploadSingleFile(file, dirPath, task) {
-  task.phase = 'uploading'
-  try {
-    let result
-    if (file.size > 2 * 1024 * 1024 * 1024) {
-      result = await uploadFileChunked(file, dirPath, task)
-    } else {
-      const formData = new FormData()
-      formData.append('files', file)
-      const startedAt = Date.now()
-      const response = await http.post('/api/upload', formData, {
-        params: { path: dirPath },
-        headers: { 'Content-Type': 'multipart/form-data' },
-        timeout: 0,
-        onUploadProgress: event => updateUploadProgress(task, event.loaded, event.total || file.size, startedAt),
-      })
-      result = response.data.data?.[0]
-    }
-    task.progress = 100
-    task.status = result?.skipped ? 'skipped' : 'success'
-    if (result?.renamed) task.renamedName = result.name
-  } catch (error) {
-    task.status = 'exception'
-    task.error = error.response?.data?.message || error.message || '上传失败，请重新选择文件重试'
-  } finally {
-    task.speed = ''
-  }
-}
-
-async function runUploadQueue(entries) {
-  let nextIndex = 0
-  async function processNext() {
-    while (nextIndex < entries.length) {
-      const { file, dirPath, task } = entries[nextIndex++]
-      await uploadSingleFile(file, dirPath, task)
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(2, entries.length) }, () => processNext()))
-}
-
-function reportUploadResults(tasks, label = '上传完成') {
-  const success = tasks.filter(task => task.status === 'success').length
-  const failed = tasks.filter(task => task.status === 'exception').length
-  const skipped = tasks.filter(task => task.status === 'skipped').length
-  const renamed = tasks.filter(task => task.renamedName)
-  const summary = `${label}：${success} 个成功${skipped ? `，${skipped} 个重复跳过` : ''}${failed ? `，${failed} 个失败` : ''}`
-  if (failed || skipped) ElMessage.warning(summary)
-  else ElMessage.success(summary)
-  if (renamed.length) {
-    ElMessage.info(`已重命名 ${renamed.length} 个文件：${renamed.map(task => `${task.name} → ${task.renamedName}`).join('、')}`)
-  }
-}
-
 function triggerFileInput() {
   fileInputRef.value?.click()
 }
@@ -2041,149 +1914,46 @@ function triggerFolderInput() {
   folderInputRef.value?.click()
 }
 
-function handleFileSelect(e) {
-  const fileList = e.target.files
-  if (fileList && fileList.length > 0) {
-    uploadFiles(Array.from(fileList))
-    e.target.value = ''
-  }
+function handleFileSelect(event) {
+  const files = Array.from(event.target.files)
+  event.target.value = ''
+  uploader.uploadFiles(files, currentPath.value)
 }
 
-function handleFolderSelect(e) {
-  const fileList = e.target.files
-  if (!fileList || fileList.length === 0) return
-
-  // 收集所有需要创建的目录和文件
-  const dirSet = new Set()
-  const fileEntries = []
-  for (const file of fileList) {
-    const relativePath = file.webkitRelativePath
-    if (!relativePath) continue
-    const parts = relativePath.split('/')
-    // 收集所有目录层级
-    for (let i = 1; i < parts.length; i++) {
-      dirSet.add(parts.slice(0, i).join('/'))
-    }
-    fileEntries.push({ file, relativePath })
-  }
-
-  uploadFolderFiles(Array.from(dirSet).sort(), fileEntries)
-  e.target.value = ''
+function handleFolderSelect(event) {
+  const { files, standalone } = collectSelectedFiles(event.target.files)
+  event.target.value = ''
+  const target = currentPath.value
+  uploader.uploadFolderFiles([], files, target)
+  uploader.uploadFiles(standalone, target)
 }
 
-async function uploadFolderFiles(dirs, fileEntries) {
-  const basePath = currentPath.value || ''
-  const entries = fileEntries.map(entry => {
-    const dir = entry.relativePath.includes('/')
-      ? entry.relativePath.substring(0, entry.relativePath.lastIndexOf('/'))
-      : ''
-    return {
-      file: entry.file,
-      dirPath: basePath ? basePath + '/' + dir : dir,
-      task: createUploadTask(entry.relativePath),
-    }
-  })
-
-  // 先创建所有目录
-  for (const dir of dirs) {
-    try {
-      await http.post('/api/mkdir', { path: basePath, name: dir })
-    } catch {
-      // 目录可能已存在，忽略错误
-    }
-  }
-
-  await runUploadQueue(entries)
-  reportUploadResults(entries.map(entry => entry.task), '文件夹上传完成')
-  await loadFiles(currentPath.value)
-}
-
-// 拖拽事件
-function onDragOver() {
+function onDragOver(event) {
+  if (!event.dataTransfer.types.includes('Files')) return
+  event.dataTransfer.dropEffect = 'copy'
   isDragging.value = true
 }
-function onDragLeave(e) {
+
+function onDragLeave(event) {
+  if (!event.currentTarget.contains(event.relatedTarget)) isDragging.value = false
+}
+
+async function onDrop(event) {
   isDragging.value = false
-}
-function onDrop(e) {
-  isDragging.value = false
-  const fileList = e.dataTransfer.files
-  if (fileList && fileList.length > 0) {
-    uploadFiles(Array.from(fileList))
+  if (!event.dataTransfer.types.includes('Files')) return
+  const target = currentPath.value
+  readingDrops.value++
+  try {
+    const { dirs, files, standalone, unreadable } = await collectDroppedFiles(event.dataTransfer)
+    uploader.uploadFolderFiles(dirs, files, target)
+    uploader.uploadFiles(standalone, target)
+    if (unreadable.length) ElMessage.error(`无法读取 ${unreadable.length} 项：${unreadable[0]}`)
+  } finally {
+    readingDrops.value--
   }
 }
 
-async function uploadFiles(fileList) {
-  const dirPath = currentPath.value || ''
-  const entries = fileList.map(file => ({ file, dirPath, task: createUploadTask(file.name) }))
-  await runUploadQueue(entries)
-  reportUploadResults(entries.map(entry => entry.task))
-  await loadFiles(currentPath.value)
-}
-
-// 分片上传（大文件，>2GB）
-async function uploadFileChunked(file, dirPath, uf) {
-  const CHUNK_SIZE = 5 * 1024 * 1024
-  const totalChunks = Math.ceil(file.size / CHUNK_SIZE)
-
-  // 1. 初始化分片上传，获取 upload_id
-  const initResp = await http.post('/api/upload/chunk', {
-    file_name: file.name,
-    file_size: file.size,
-    total_chunks: totalChunks,
-    path: dirPath,
-  }, { timeout: 0 })
-  const uploadId = initResp.data.data.upload_id
-
-  // 2. 并发上传分片（最多3个并发）
-  const CONCURRENCY = 3
-  const chunkBytes = Array(totalChunks).fill(0)
-  let uploadedBytes = 0
-  const startedAt = Date.now()
-
-  function updateChunkProgress(index, loaded) {
-    const chunkSize = Math.min(CHUNK_SIZE, file.size - index * CHUNK_SIZE)
-    const nextBytes = Math.max(chunkBytes[index], Math.min(chunkSize, loaded))
-    uploadedBytes += nextBytes - chunkBytes[index]
-    chunkBytes[index] = nextBytes
-    updateUploadProgress(uf, uploadedBytes, file.size, startedAt)
-  }
-
-  async function uploadChunk(index) {
-    const start = index * CHUNK_SIZE
-    const end = Math.min(start + CHUNK_SIZE, file.size)
-    const chunk = file.slice(start, end)
-
-    const formData = new FormData()
-    formData.append('chunk_index', index)
-    formData.append('chunk', chunk)
-
-    await http.post(`/api/upload/chunk/${uploadId}`, formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-      timeout: 0,
-      onUploadProgress: event => {
-        // 以实际分片字节数加权，排除 multipart 开销并累计并发分片。
-        const fraction = event.total > 0 ? event.loaded / event.total : event.loaded / chunk.size
-        updateChunkProgress(index, Math.round(chunk.size * Math.min(1, fraction)))
-      },
-    })
-
-    updateChunkProgress(index, chunk.size)
-  }
-
-  // Promise pool 模式控制并发
-  const indices = Array.from({ length: totalChunks }, (_, i) => i)
-  for (let i = 0; i < indices.length; i += CONCURRENCY) {
-    const batch = indices.slice(i, i + CONCURRENCY)
-    await Promise.all(batch.map(uploadChunk))
-  }
-
-  // 3. 完成分片上传，合并文件
-  uf.phase = 'merging'
-  uf.speed = ''
-  const completeResp = await http.post(`/api/upload/chunk/${uploadId}/complete`, null, { timeout: 0 })
-  return completeResp.data.data
-}
+watch(uploader.revision, () => loadFiles(route.query.path || ''))
 
 // === 新建文件夹 ===
 
@@ -2321,12 +2091,6 @@ function formatSize(size) {
 }
 
 // 格式化上传速度
-function formatSpeed(bytesPerSec) {
-  if (bytesPerSec < 1024) return bytesPerSec.toFixed(0) + ' B/s'
-  if (bytesPerSec < 1024 * 1024) return (bytesPerSec / 1024).toFixed(1) + ' KB/s'
-  return (bytesPerSec / 1024 / 1024).toFixed(1) + ' MB/s'
-}
-
 // === 键盘快捷键 ===
 
 function isInputFocused() {
@@ -2456,6 +2220,22 @@ watch(
   },
   { immediate: true }
 )
+
+// Open the existing player when arriving from the video library.
+watch(() => route.query.video, async (id, _, onCleanup) => {
+  if (route.name !== 'Files' || typeof id !== 'string') return
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  try {
+    const { data } = await http.get('/api/file/info', { params: { uuid: id }, signal: controller.signal, silent: true })
+    const file = data.data
+    if (!controller.signal.aborted && isVideo(file.ext) && !file.is_dir) {
+      openVideo({ ...file, uuid: id })
+    }
+  } catch (error) {
+    if (!controller.signal.aborted) ElMessage.error(error.response?.data?.message || '无法打开视频')
+  }
+}, { immediate: true })
 
 watch(viewMode, v => localStorage.setItem('viewMode', v))
 watch(sortBy, v => localStorage.setItem('sortBy', v))
@@ -2612,97 +2392,6 @@ onBeforeUnmount(() => {
   font-weight: 500;
 }
 
-.upload-toast {
-  position: fixed;
-  top: 72px;
-  right: 16px;
-  width: 420px;
-  max-height: 420px;
-  background: var(--fm-card-bg, #fff);
-  border-radius: 10px;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.15);
-  z-index: 2000;
-  overflow: hidden;
-  border: 1px solid var(--fm-border-color, #e4e7ed);
-}
-.upload-toast-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--fm-border-color, #e4e7ed);
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--fm-text-primary, #303133);
-}
-.upload-toast-body {
-  max-height: 340px;
-  overflow-y: auto;
-  padding: 8px 14px;
-}
-.upload-toast-item {
-  padding: 10px 0;
-}
-.upload-toast-item + .upload-toast-item {
-  border-top: 1px solid var(--fm-border-color, #e4e7ed);
-}
-.upload-item-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 6px;
-}
-.upload-name {
-  flex: 1;
-  min-width: 0;
-  font-size: 12px;
-  color: var(--fm-text-primary, #303133);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.upload-status {
-  font-size: 11px;
-  color: var(--fm-text-secondary, #606266);
-  white-space: nowrap;
-}
-.upload-status.success { color: var(--el-color-success); }
-.upload-status.skipped { color: var(--el-color-warning); }
-.upload-status.exception, .upload-error { color: var(--el-color-danger); }
-.upload-summary, .upload-detail, .upload-error {
-  font-size: 11px;
-  font-weight: 400;
-  margin-top: 4px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.upload-summary, .upload-detail {
-  color: var(--fm-text-secondary, #606266);
-}
-.upload-speed {
-  font-size: 11px;
-  margin-top: 4px;
-  color: var(--fm-text-secondary, #606266);
-  white-space: nowrap;
-}
-.upload-slide-enter-active, .upload-slide-leave-active {
-  transition: all 0.3s ease;
-}
-.upload-slide-enter-from, .upload-slide-leave-to {
-  transform: translateX(100%);
-  opacity: 0;
-}
-
-html.dark .upload-toast {
-  background: #1d1d1d;
-  border-color: #3a3a3a;
-}
-html.dark .upload-toast-header {
-  border-color: #3a3a3a;
-  color: #e5eaf3;
-}
 .search-hint {
   display: flex;
   align-items: center;
@@ -3200,21 +2889,17 @@ html.dark .mini-audio-bar {
     display: inline-block !important;
   }
   .navbar-right :deep(.el-button) {
+    margin-left: 0;
     padding: 8px;
     font-size: 16px;
   }
   .search-input {
     width: 140px;
+    max-width: 100%;
   }
   .stats-text {
     display: none;
   }
-  .upload-toast {
-    width: calc(100vw - 20px);
-    right: 10px;
-    top: 64px;
-  }
-
   .file-content {
     padding: 10px;
   }

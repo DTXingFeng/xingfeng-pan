@@ -1,8 +1,10 @@
 <template>
   <router-view />
+  <UploadTasks v-show="$route.name !== 'Login'" />
 </template>
 
 <script setup>
+import UploadTasks from './components/UploadTasks.vue'
 </script>
 
 <style>

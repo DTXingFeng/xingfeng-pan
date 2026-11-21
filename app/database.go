@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/md5"
 	"database/sql"
 	"encoding/hex"
@@ -14,10 +15,19 @@ import (
 	"sync"
 	"time"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
 )
 
 var DB *sql.DB
+
+func init() {
+	// The busy timeout is per connection. Uploads and the filesystem
+	// watcher can open additional connections while recording files.
+	sqlite.RegisterConnectionHook(func(conn sqlite.ExecQuerierContext, _ string) error {
+		_, err := conn.ExecContext(context.Background(), "PRAGMA busy_timeout=5000;", nil)
+		return err
+	})
+}
 
 // FileRecord 文件记录结构体
 type FileRecord struct {
@@ -29,6 +39,7 @@ type FileRecord struct {
 	IsDir         bool    `json:"is_dir"`
 	Size          int64   `json:"size"`
 	Ext           string  `json:"ext"`
+	ModifiedNS    int64   `json:"-"`
 	MD5           string  `json:"md5"`
 	Status        string  `json:"status"`
 	HasThumbnail  bool    `json:"has_thumbnail"`
@@ -56,7 +67,6 @@ func InitDB() error {
 		"PRAGMA journal_mode=WAL;",
 		"PRAGMA synchronous=NORMAL;",
 		"PRAGMA cache_size=-64000;",
-		"PRAGMA busy_timeout=5000;",
 	}
 	for _, p := range pragmas {
 		if _, err := DB.Exec(p); err != nil {
@@ -102,6 +112,10 @@ func InitDB() error {
 		DB.Exec(m)
 	}
 
+	if err := initVideoLibrary(); err != nil {
+		return fmt.Errorf("初始化视频库失败: %w", err)
+	}
+
 	log.Printf("[数据库] 初始化完成: %s", dbPath)
 	return nil
 }
@@ -118,16 +132,17 @@ func CloseDB() {
 func UpsertFile(rec *FileRecord) error {
 	now := time.Now().Format("2006-01-02 15:04:05")
 	_, err := DB.Exec(`
-		INSERT INTO files (uuid, name, parent_path, full_path, is_dir, size, ext, md5, status, has_thumbnail, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', 0, ?)
+		INSERT INTO files (uuid, name, parent_path, full_path, is_dir, size, ext, md5, modified_ns, status, has_thumbnail, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 0, ?)
 		ON CONFLICT(full_path) DO UPDATE SET
 			name=excluded.name,
 			size=excluded.size,
 			is_dir=excluded.is_dir,
 			ext=excluded.ext,
 			md5=excluded.md5,
+			modified_ns=excluded.modified_ns,
 			status='active'
-	`, rec.UUID, rec.Name, rec.ParentPath, rec.FullPath, boolToInt(rec.IsDir), rec.Size, rec.Ext, rec.MD5, now)
+	`, rec.UUID, rec.Name, rec.ParentPath, rec.FullPath, boolToInt(rec.IsDir), rec.Size, rec.Ext, rec.MD5, indexedModifiedNS(rec), now)
 	return err
 }
 
@@ -144,14 +159,15 @@ func BatchUpsertFiles(records []*FileRecord) error {
 	}
 
 	stmt, err := tx.Prepare(`
-		INSERT INTO files (uuid, name, parent_path, full_path, is_dir, size, ext, md5, status, has_thumbnail, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', 0, ?)
+		INSERT INTO files (uuid, name, parent_path, full_path, is_dir, size, ext, md5, modified_ns, status, has_thumbnail, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 0, ?)
 		ON CONFLICT(full_path) DO UPDATE SET
 			name=excluded.name,
 			size=excluded.size,
 			is_dir=excluded.is_dir,
 			ext=excluded.ext,
 			md5=excluded.md5,
+			modified_ns=excluded.modified_ns,
 			status='active'
 	`)
 	if err != nil {
@@ -161,7 +177,7 @@ func BatchUpsertFiles(records []*FileRecord) error {
 	defer stmt.Close()
 
 	for _, rec := range records {
-		_, err := stmt.Exec(rec.UUID, rec.Name, rec.ParentPath, rec.FullPath, boolToInt(rec.IsDir), rec.Size, rec.Ext, rec.MD5, now)
+		_, err := stmt.Exec(rec.UUID, rec.Name, rec.ParentPath, rec.FullPath, boolToInt(rec.IsDir), rec.Size, rec.Ext, rec.MD5, indexedModifiedNS(rec), now)
 		if err != nil {
 			log.Printf("[数据库] 批量写入跳过: %s, %v", rec.FullPath, err)
 		}

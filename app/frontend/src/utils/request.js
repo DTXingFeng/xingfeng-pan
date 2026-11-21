@@ -14,7 +14,7 @@ http.interceptors.response.use(
     const data = response.data
     if (data.code && data.code !== 200) {
       const msg = data.message || '请求失败'
-      ElMessage.error({ message: msg, grouping: true })
+      if (!response.config.silent) ElMessage.error({ message: msg, grouping: true })
       return Promise.reject(new Error(msg))
     }
     return response
@@ -31,9 +31,12 @@ http.interceptors.response.use(
         }
         return Promise.reject(error)
       }
+      if (error.config?.silent) return Promise.reject(error)
       const serverMsg = error.response.data?.message
       const fallback = { 400: '请求参数错误', 403: '拒绝访问', 404: '资源不存在', 500: '服务器错误' }
       ElMessage.error({ message: serverMsg || fallback[status] || `请求失败 (${status})`, grouping: true })
+    } else if (error.config?.silent) {
+      return Promise.reject(error)
     } else if (error.code === 'ECONNABORTED') {
       ElMessage.error({ message: '请求超时', grouping: true })
     } else {

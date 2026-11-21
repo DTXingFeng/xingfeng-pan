@@ -41,6 +41,7 @@ func main() {
 	// 5. 初始化缩略图 Worker
 	InitThumbnailWorker()
 	defer StopThumbnailWorker()
+	defer stopVideoIndexAndWait()
 
 	// 6. 全量扫描
 	if err := BootScan(); err != nil {

@@ -68,6 +68,7 @@ func BootScan() error {
 			FullPath:   path,
 			IsDir:      info.IsDir(),
 			Size:       info.Size(),
+			ModifiedNS: info.ModTime().UnixNano(),
 			Ext:        getExt(name),
 		}
 
