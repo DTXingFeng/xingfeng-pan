@@ -14,14 +14,24 @@
           @input="onSearchInput"
           @clear="clearSearch"
         />
-        <el-button text @click="goHome" :icon="HomeFilled">
+        <el-button class="home-button" text @click="goHome" :icon="HomeFilled">
           <span class="btn-text">首页</span>
         </el-button>
         <el-breadcrumb separator="/">
           <el-breadcrumb-item>
             <span class="breadcrumb-link" @click="goHome" @dragover.prevent @drop.prevent="onDropMove('')">全部文件</span>
           </el-breadcrumb-item>
-          <el-breadcrumb-item v-for="(item, idx) in breadcrumbs" :key="idx">
+          <el-breadcrumb-item v-if="breadcrumbs.length > 2" class="ancestor-menu">
+            <el-dropdown trigger="click">
+              <button class="ancestor-trigger" aria-label="选择上级目录">…</button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item v-for="item in breadcrumbs.slice(0, -2)" :key="item.path" @click="navigateTo(item.path)">{{ item.name }}</el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+          </el-breadcrumb-item>
+          <el-breadcrumb-item v-for="(item, idx) in breadcrumbs" :key="idx" :class="{ ancestor: idx < breadcrumbs.length - 2 }">
             <span class="breadcrumb-link" @click="navigateTo(item.path)" @dragover.prevent @drop.prevent="onDropMove(item.path)">{{ item.name }}</span>
           </el-breadcrumb-item>
         </el-breadcrumb>
@@ -120,9 +130,11 @@
           </span>
           <!-- 移动端：更多菜单 -->
           <el-dropdown class="mobile-only" trigger="click">
-            <el-button :icon="MoreFilled" />
+            <el-button :icon="MoreFilled" aria-label="更多操作" />
             <template #dropdown>
               <el-dropdown-menu>
+                <el-dropdown-item @click="toggleDarkMode">{{ isDark ? '切换浅色模式' : '切换深色模式' }}</el-dropdown-item>
+                <el-dropdown-item @click="showShortcutHelp">键盘快捷键</el-dropdown-item>
                 <el-dropdown-item @click="$router.push('/videos')"><el-icon><VideoCamera /></el-icon> 视频库</el-dropdown-item>
                 <el-dropdown-item @click="$router.push('/trash')"><el-icon><Delete /></el-icon> 回收站</el-dropdown-item>
                 <el-dropdown-item @click="$router.push('/admin')"><el-icon><Setting /></el-icon> 管理</el-dropdown-item>
@@ -163,8 +175,8 @@
             </template>
           </el-dropdown>
           <!-- 暗色模式切换 -->
-          <el-button @click="toggleDarkMode" :icon="isDark ? Moon : Sunny" circle />
-          <el-button @click="showShortcutHelp" :icon="QuestionFilled" circle title="键盘快捷键" />
+          <el-button class="desktop-only" @click="toggleDarkMode" :icon="isDark ? Moon : Sunny" circle />
+          <el-button class="desktop-only" @click="showShortcutHelp" :icon="QuestionFilled" circle title="键盘快捷键" />
           <!-- 存储统计 -->
           <span class="stats-text desktop-only" v-if="statsInfo">
             文件: {{ statsInfo.total_files }} | 大小: {{ formatSize(statsInfo.total_size) }}
@@ -2935,6 +2947,55 @@ html.dark .mini-audio-bar {
   }
 }
 
+.ancestor-menu { display: none; }
+.ancestor-trigger {
+  border: 0;
+  background: transparent;
+  color: var(--el-color-primary);
+  cursor: pointer;
+  padding: 4px;
+}
+@media (max-width: 1200px) {
+  .file-manager { overflow-x: clip; }
+  .navbar {
+    position: sticky;
+    box-sizing: border-box;
+    padding: 6px 12px;
+    gap: 8px;
+  }
+  .navbar-left { flex: 1; gap: 8px; }
+  .search-input { width: clamp(100px, 14vw, 160px); }
+  .desktop-only, .home-button { display: none !important; }
+  .mobile-only { display: inline-flex !important; }
+  .navbar-left :deep(.el-breadcrumb) {
+    flex: 1;
+    display: flex;
+    align-items: center;
+  }
+  .navbar-left :deep(.el-breadcrumb__item) {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
+  .navbar-left :deep(.el-breadcrumb__item:first-child),
+  .navbar-left :deep(.ancestor-menu) { flex-shrink: 0; }
+  .navbar-left :deep(.ancestor) { display: none; }
+  .navbar-right :deep(.el-button) { margin-left: 0; }
+  .navbar-right { gap: 4px; }
+  .file-content { padding-top: 10px; }
+}
+@media (max-width: 768px) {
+  .navbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 6px;
+    padding: 5px 8px;
+  }
+  .navbar-left { display: contents; }
+  .search-input { width: 100%; }
+  .navbar-right { grid-column: 2; grid-row: 1; max-width: 67vw; }
+  .navbar-left :deep(.el-breadcrumb) { grid-column: 1 / -1; grid-row: 2; min-height: 24px; }
+}
 /* 平板适配 */
 @media (min-width: 769px) and (max-width: 1200px) {
   .file-grid {
