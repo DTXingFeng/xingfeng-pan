@@ -31,6 +31,11 @@ const routes = [
     component: () => import('../views/VideoLibrary.vue'),
   },
   {
+    path: '/videos/similar',
+    name: 'VideoSimilarity',
+    component: () => import('../views/VideoSimilarity.vue'),
+  },
+  {
     path: '/trash',
     name: 'Trash',
     component: Trash,

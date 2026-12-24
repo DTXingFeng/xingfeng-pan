@@ -84,6 +84,7 @@ func registerVideoLibrary(api *mux.Router) {
 			next.ServeHTTP(w, r)
 		})
 	})
+	registerComputeUI(library)
 	library.HandleFunc("", handleVideoLibraryList).Methods("GET", "OPTIONS")
 	library.HandleFunc("/labels", handleVideoLabels).Methods("GET", "POST", "OPTIONS")
 	library.HandleFunc("/labels/{id:[0-9]+}", handleEditVideoLabel).Methods("PUT", "DELETE", "OPTIONS")

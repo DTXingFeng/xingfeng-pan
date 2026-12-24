@@ -14,12 +14,14 @@ import (
 
 // Config 应用配置结构体
 type Config struct {
-	Port       int    `yaml:"port"`
-	MountPath  string `yaml:"mount_path"`
-	WebdavUser string `yaml:"webdav_user"`
-	WebdavPass string `yaml:"webdav_pass"`
-	FFmpegPath string `yaml:"ffmpeg_path"`
-	AuthToken  string `yaml:"auth_token"`
+	Port             int    `yaml:"port"`
+	MountPath        string `yaml:"mount_path"`
+	WebdavUser       string `yaml:"webdav_user"`
+	WebdavPass       string `yaml:"webdav_pass"`
+	FFmpegPath       string `yaml:"ffmpeg_path"`
+	AuthToken        string `yaml:"auth_token"`
+	WorkerToken      string `yaml:"worker_token,omitempty"`
+	WorkerReserveMiB int    `yaml:"worker_reserve_mib,omitempty"`
 }
 
 // 全局配置实例

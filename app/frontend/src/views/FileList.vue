@@ -1508,6 +1508,8 @@ function toggleVideoFullscreen() {
   }
 }
 
+let initialVideoTime = 0
+
 function onVideoReady() {
   videoReady.value = true
   const player = document.querySelector('.video-player')
@@ -1515,6 +1517,10 @@ function onVideoReady() {
     // 恢复用户保存的音量
     const savedVolume = getVideoPref('volume', 1)
     player.volume = savedVolume
+    if (initialVideoTime > 0 && player.seekable.length && player.seekable.end(player.seekable.length - 1) >= initialVideoTime) {
+      player.currentTime = initialVideoTime
+      initialVideoTime = 0
+    }
     // 监听音量变化，实时保存到 localStorage
     player.addEventListener('volumechange', () => {
       saveVideoPref('volume', player.volume)
@@ -1559,7 +1565,8 @@ function applyVideoMode(mode) {
 }
 
 // 打开视频：先用 ffprobe 探测编码选择播放策略，失败时靠降级链兜底
-async function openVideo(file) {
+async function openVideo(file, startAt = 0) {
+  initialVideoTime = Number.isFinite(startAt) && startAt > 0 ? startAt : 0
   videoTitle.value = file.name
   videoCurrentFile.value = file
   videoError.value = false
@@ -1583,7 +1590,7 @@ async function openVideo(file) {
       const a = info.audio_codec || ''
       videoCodecInfo.value = `视频编码 ${v.toUpperCase()}${a ? ` · 音频 ${a.toUpperCase()}` : ''}`
       const videoOK = VIDEO_OK(v)
-      const audioOK = AUDIO_OK(a)
+      const audioOK = !a || AUDIO_OK(a)
       if (containerNative && videoOK && audioOK) {
         mode = 'direct'
       } else if (videoOK && !audioOK) {
@@ -2242,7 +2249,7 @@ watch(() => route.query.video, async (id, _, onCleanup) => {
     const { data } = await http.get('/api/file/info', { params: { uuid: id }, signal: controller.signal, silent: true })
     const file = data.data
     if (!controller.signal.aborted && isVideo(file.ext) && !file.is_dir) {
-      openVideo({ ...file, uuid: id })
+      openVideo({ ...file, uuid: id }, Number(route.query.at))
     }
   } catch (error) {
     if (!controller.signal.aborted) ElMessage.error(error.response?.data?.message || '无法打开视频')

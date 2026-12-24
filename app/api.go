@@ -87,6 +87,8 @@ func InitAPI() http.Handler {
 	Router.Use(loggingMiddleware)
 	Router.Use(corsMiddleware)
 
+	registerComputeWorker(Router)
+
 	// API 路由
 	api := Router.PathPrefix("/api").Subrouter()
 	api.Use(authMiddleware)
@@ -150,7 +152,7 @@ func loggingMiddleware(next http.Handler) http.Handler {
 
 		// 跳过前端静态资源的日志（减少噪音）
 		path := r.URL.Path
-		if len(path) >= 8 && path[:8] == "/assets/" {
+		if strings.HasPrefix(path, "/assets/") || strings.HasPrefix(path, "/api/compute-worker/") {
 			return
 		}
 
@@ -320,7 +322,12 @@ func handleThumb(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Disposition", "inline")
 	w.Header().Set("Content-Type", "image/jpeg")
-	w.Header().Set("Cache-Control", "public, max-age=2592000")
+	if AppConfig.AuthToken != "" {
+		w.Header().Set("Cache-Control", "private, max-age=2592000")
+		w.Header().Set("Vary", "Cookie, Authorization")
+	} else {
+		w.Header().Set("Cache-Control", "public, max-age=2592000")
+	}
 	http.ServeFile(w, r, thumbPath)
 }
 

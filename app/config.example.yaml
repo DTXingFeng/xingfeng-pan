@@ -17,3 +17,8 @@ ffmpeg_path: ffmpeg
 
 # API 直连令牌（留空表示不启用，仅内网使用时可留空）
 auth_token: ""
+
+# 可选的 Windows 电脑算力。填入独立的电脑任务令牌，网页可继续免登录。
+# 用 pan worker-token 生成令牌，留空时关闭电脑任务接口。
+worker_token: ""
+worker_reserve_mib: 1024

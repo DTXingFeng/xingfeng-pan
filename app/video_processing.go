@@ -77,6 +77,10 @@ func probeVideoDetails(ctx context.Context, exe, path string) (videoDetails, err
 	if err != nil {
 		return videoDetails{}, err
 	}
+	return parseVideoDetails(output)
+}
+
+func parseVideoDetails(output []byte) (videoDetails, error) {
 	var data struct {
 		Streams []struct {
 			Width    int
@@ -458,8 +462,10 @@ func (src videoSource) savePreview(ctx context.Context, times []int64, data []by
 		return sql.ErrNoRows
 	}
 	// Bound cached sheets independently of the number of indexed videos.
-	if _, err := tx.ExecContext(ctx, `DELETE FROM video_previews WHERE file_uuid IN
-		(SELECT file_uuid FROM video_previews ORDER BY generated_at DESC LIMIT -1 OFFSET 256)`); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM video_previews WHERE file_uuid IN (
+		SELECT file_uuid FROM (SELECT file_uuid, row_number() OVER (ORDER BY generated_at DESC) AS position,
+		sum(length(jpeg)) OVER (ORDER BY generated_at DESC ROWS UNBOUNDED PRECEDING) AS bytes
+		FROM video_previews) WHERE position>256 OR bytes>?)`, 32*computeMiB); err != nil {
 		return err
 	}
 	return tx.Commit()

@@ -6,6 +6,7 @@
         <span class="header-separator" />
         <h1>视频库</h1>
         <div class="index-control">
+          <router-link class="similar-link" to="/videos/similar">相似视频</router-link>
           <span v-if="index.running" class="index-status" role="status">
             正在读取时长 {{ index.done }}{{ index.total ? ' / ' + index.total : '' }}
           </span>
@@ -149,7 +150,7 @@
     </el-dialog>
 
     <el-dialog v-model="preview.open" :title="preview.video?.name || '多帧速览'" width="min(760px, 94vw)" @close="closePreview">
-      <div v-if="preview.loading" v-loading="true" class="preview-loading" role="status">正在从原视频抽帧…</div>
+      <div v-if="preview.loading" v-loading="true" class="preview-loading" role="status">{{ preview.progressText || '正在从原视频抽帧…' }}</div>
       <div v-else-if="preview.error" class="preview-error">
         <el-alert :title="preview.error" type="warning" :closable="false" show-icon />
         <el-button plain @click="showPreview(preview.video)">重试</el-button>
@@ -163,6 +164,7 @@
         </ol>
       </div>
       <template #footer>
+        <el-button v-if="preview.video && preview.onComputer && (preview.loading || preview.error)" @click="showPreview(preview.video, true)">用服务器生成</el-button>
         <el-button v-if="preview.video" :icon="VideoPlay" type="primary" @click="play(preview.video)">播放视频</el-button>
       </template>
     </el-dialog>
@@ -195,7 +197,7 @@ const loadError = ref('')
 const catalogOpen = ref(false)
 const editor = reactive({ open: false, id: null, kind: 'tag', name: '', busy: false })
 const batch = reactive({ open: false, label: null, busy: false })
-const preview = reactive({ open: false, loading: false, video: null, sheet: null, error: '' })
+const preview = reactive({ open: false, loading: false, video: null, sheet: null, error: '', onComputer: false, progressText: '' })
 const index = ref({})
 const indexBusy = ref(false)
 let indexTimer
@@ -372,20 +374,42 @@ function message(error, fallback) {
   return error.response?.data?.message || fallback
 }
 
-async function showPreview(video) {
+async function showPreview(video, preferServer = false) {
   previewRequest?.abort()
   const controller = new AbortController()
   previewRequest = controller
-  Object.assign(preview, { open: true, loading: true, video, sheet: null, error: '' })
+  Object.assign(preview, { open: true, loading: true, video, sheet: null, error: '', onComputer: false, progressText: '' })
   try {
+    if (!preferServer) {
+      const response = await http.get(api + '/compute', { signal: controller.signal, silent: true }).catch(() => null)
+      const state = response?.data.data
+      if (state?.enabled && state.cpu_online && !state.disk_paused && !controller.signal.aborted) {
+        preview.onComputer = true
+        preview.sheet = await waitForComputerPreview(video, controller.signal)
+        return
+      }
+    }
     const { data } = await http.post(`${api}/${video.uuid}/preview`, null, {
       signal: controller.signal, timeout: 65000, silent: true,
     })
     if (!controller.signal.aborted) preview.sheet = data.data
   } catch (error) {
-    if (!controller.signal.aborted) preview.error = message(error, '读取速览失败，请重试')
+    if (!controller.signal.aborted) preview.error = message(error, error.message || '读取速览失败，请重试')
   } finally {
     if (previewRequest === controller) preview.loading = false
+  }
+}
+
+async function waitForComputerPreview(video, signal) {
+  const endpoint = `${api}/compute/preview/${video.uuid}`
+  let { data } = await http.post(endpoint, null, { signal, silent: true })
+  while (!signal.aborted) {
+    const result = data.data
+    if (result.state === 'done') return result.preview
+    if (result.state === 'failed' || result.state === 'idle') throw new Error(result.error || '电脑速览未完成，请重试')
+    preview.progressText = result.state === 'running' ? '电脑正在生成速览…' : '等待电脑领取速览任务…'
+    await new Promise(resolve => setTimeout(resolve, 1400))
+    if (!signal.aborted) ({ data } = await http.get(endpoint, { signal, silent: true }))
   }
 }
 
@@ -448,6 +472,8 @@ function formatTime(ms) {
 .back-link:hover { color: var(--library-accent); }
 .header-separator { width: 1px; height: 21px; background: var(--el-border-color); }
 .library-bar h1 { font-size: 19px; font-weight: 650; white-space: nowrap; }
+.similar-link { font-size: 13px; white-space: nowrap; color: var(--library-accent); text-decoration: none; }
+.similar-link:hover { text-decoration: underline; }
 .index-control { display: flex; align-items: center; gap: 10px; margin-left: auto; }
 .index-status { font-size: 12px; color: var(--el-text-color-secondary); }
 .library-layout {

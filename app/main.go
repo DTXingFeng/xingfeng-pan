@@ -14,6 +14,22 @@ import (
 var startTime time.Time
 
 func main() {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "worker":
+			if err := workerMain(os.Args[2:]); err != nil {
+				log.Fatal(err)
+			}
+			return
+		case "worker-token":
+			token, err := computeToken()
+			if err != nil {
+				log.Fatal(err)
+			}
+			fmt.Println(token)
+			return
+		}
+	}
 	startTime = time.Now()
 	fmt.Println("============================================")
 	fmt.Println("  刑风网盘 v1.0 启动中...")
@@ -37,6 +53,17 @@ func main() {
 		log.Fatalf("数据库初始化失败: %v", err)
 	}
 	defer CloseDB()
+
+	// An optional compute index must not prevent the local file service from starting.
+	if AppConfig.WorkerToken != "" {
+		var err error
+		computeStore, err = openComputeStore(DataDir, AppConfig)
+		if err != nil {
+			log.Printf("[电脑算力] 未启用: %v", err)
+		} else {
+			defer computeStore.db.Close()
+		}
+	}
 
 	// 5. 初始化缩略图 Worker
 	InitThumbnailWorker()

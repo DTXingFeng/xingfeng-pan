@@ -16,6 +16,7 @@ data/
 
 # 本地配置（含密码，首次运行自动生成，参考 config.example.yaml）
 config.yaml
+worker-token.txt
 
 # 本地测试挂载目录
 test_files/
